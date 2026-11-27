@@ -1,0 +1,6 @@
+{
+  "name": "OMARVIO AI",
+  "description": "An intelligent workspace for live research, systems architecture, structured briefs, and multimodal analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+{
+  "appId": "com.omarvio.ai",
+  "appName": "OMARVIO Offline Ai",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}
