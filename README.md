@@ -96,9 +96,9 @@ flowchart TB
 | Path | Role & Purpose | কোথায় বসে / কাজের ভূমিকা |
 | :--- | :--- | :--- |
 | `package.json` | Project dependencies, scripts (`dev`, `build`, `start`, `lint`) | প্রজেক্টের মূল প্যাকেজ ও স্ক্রিপ্ট তালিকা |
+| `package-lock.json` | Deterministic npm dependency lockfile for CI & Cloudflare | গিটহাব অ্যাকশন ও ক্লাউডফ্লেয়ারের জন্য npm লকফাইল |
 | `tsconfig.json` | Strict TypeScript compiler configuration | টাইপস্ক্রিপ্ট কম্পাইলার কনফিগারেশন |
 | `vite.config.ts` | Vite bundler, Tailwind v4 plugin, PWA Workbox manifest & asset copy | অ্যাপ বিল্ড, PWA ও অফলাইন ক্যাশ সেটআপ |
-| `wrangler.toml` | Cloudflare Pages project config (`pages_build_output_dir = "dist"`) | ক্লাউডফ্লেয়ার পেজেস ডিপ্লয়মেন্ট কনফিগ |
 | `capacitor.config.json` | Android wrapper config (`appId: com.omarvio.ai`, `webDir: dist`) | অ্যান্ড্রয়েড APK তৈরির ক্যাপাসিটর কনফিগ |
 | `index.html` | HTML root shell, SEO/OG metadata, app icons, inline splash UI | অ্যাপের মূল HTML ও শুরু করার স্প্ল্যাশ স্ক্রিন |
 | `server.ts` | Optional Node/Express server for local dev (`tsx server.ts`) & HF proxy | লোকাল ডেভেলপমেন্ট সার্ভার ও মডেল সার্চ প্রক্সি |

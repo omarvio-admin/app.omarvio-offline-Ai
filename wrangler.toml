@@ -1,6 +1,0 @@
-name = "omarvio-offline-ai"
-compatibility_date = "2025-11-01"
-pages_build_output_dir = "dist"
-
-[vars]
-APP_NAME = "OMARVIO Offline Ai"
