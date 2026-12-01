@@ -78,6 +78,8 @@ export interface HubModelResult {
   hubUrl: string;
 }
 
+export type EngineBackend = "webgpu" | "wasm" | "vault";
+
 export interface LocalVaultModel {
   id: string;
   name: string;
@@ -85,11 +87,13 @@ export interface LocalVaultModel {
   sizeBytes: number;
   format: string;
   addedAt: number;
+  hasBlob?: boolean;
 }
 
 export interface ActiveOfflineEngine {
   modelId: string;
   label: string;
+  backend: EngineBackend;
 }
 
 export interface MemoryEntry {

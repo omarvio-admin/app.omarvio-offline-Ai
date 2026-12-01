@@ -47,13 +47,16 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
       - run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core@7.4.4 @capacitor/cli@7.4.4 @capacitor/android@7.4.4
           npx cap init "OMARVIO Offline Ai" "com.omarvio.generated" --web-dir . || true
           npx cap add android || true
           npx cap sync android
-          cd android && chmod +x gradlew && ./gradlew assembleDebug
+          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
@@ -503,7 +506,7 @@ export function IdeWorkspace({
     setAiStatus(null);
     try {
       const data = await generateOfflineIdeCode(
-        activeEngine.modelId,
+        activeEngine,
         prompt,
         aiTarget,
         files

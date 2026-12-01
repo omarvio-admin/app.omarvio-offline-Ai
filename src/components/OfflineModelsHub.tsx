@@ -16,11 +16,14 @@ import {
 import type { TranslationStrings } from "../i18n/translations";
 import {
   addLocalVaultModel,
-  downloadOrLoadWebLLMModel,
+  type CachedModelMap,
+  detectWebGPUSupport,
+  downloadOfflineModel,
   GLOBAL_OFFLINE_MODELS,
-  isWebGPUSupported,
+  isInAppRunnableModel,
+  isWasmRunnableModel,
+  removeCachedOfflineModel,
   removeLocalVaultModel,
-  removeWebLLMModelFromCache,
 } from "../services/offlineModels";
 import type {
   ActiveOfflineEngine,
@@ -32,7 +35,7 @@ import type {
 
 interface OfflineModelsHubProps {
   t: TranslationStrings;
-  cachedModels: Record<string, boolean>;
+  cachedModels: CachedModelMap;
   localVaultModels: LocalVaultModel[];
   activeEngine: ActiveOfflineEngine | null;
   forceDesktopLayout?: boolean;
@@ -121,11 +124,26 @@ export function OfflineModelsHub({
   const [hubError, setHubError] = useState<string | null>(null);
 
   const vaultFileInputRef = useRef<HTMLInputElement | null>(null);
-  const webgpuSupported = isWebGPUSupported();
+  const [webgpuSupported, setWebgpuSupported] = useState<boolean>(false);
+  const [checkingEngine, setCheckingEngine] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    void detectWebGPUSupport().then((supported) => {
+      if (!active) return;
+      setWebgpuSupported(supported);
+      setCheckingEngine(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const downloadedCount = useMemo(() => {
-    const webllmCount = Object.values(cachedModels).filter(Boolean).length;
-    return webllmCount + localVaultModels.length;
+    const catalogCount = Object.values(cachedModels).filter(
+      (c) => c.webgpu || c.wasm
+    ).length;
+    return catalogCount + localVaultModels.length;
   }, [cachedModels, localVaultModels]);
 
   const filteredCatalog = useMemo(() => {
@@ -222,25 +240,25 @@ export function OfflineModelsHub({
     }
   }, [section]);
 
-  const handleDownloadWebLLM = async (webGpuModelId: string, label: string) => {
+  const handleDownloadCatalogModel = async (model: GlobalOfflineModel) => {
     setDownloadError(null);
     setDownloadProgress((prev) => ({
       ...prev,
-      [webGpuModelId]: { progress: 0.01, text: "Connecting to Hugging Face..." },
+      [model.id]: { progress: 0.01, text: "Connecting to Hugging Face..." },
     }));
 
     try {
-      await downloadOrLoadWebLLMModel(webGpuModelId, (progress, text) => {
+      const engine = await downloadOfflineModel(model, (progress, text) => {
         setDownloadProgress((prev) => ({
           ...prev,
-          [webGpuModelId]: { progress, text },
+          [model.id]: { progress, text },
         }));
       });
       await onRefreshCache();
-      onSelectEngine({ modelId: webGpuModelId, label });
+      onSelectEngine(engine);
       setDownloadProgress((prev) => {
         const next = { ...prev };
-        delete next[webGpuModelId];
+        delete next[model.id];
         return next;
       });
     } catch (err) {
@@ -249,15 +267,15 @@ export function OfflineModelsHub({
       );
       setDownloadProgress((prev) => {
         const next = { ...prev };
-        delete next[webGpuModelId];
+        delete next[model.id];
         return next;
       });
     }
   };
 
-  const handleDeleteWebLLM = async (webGpuModelId: string) => {
-    await removeWebLLMModelFromCache(webGpuModelId);
-    if (activeEngine?.modelId === webGpuModelId) {
+  const handleDeleteCatalogModel = async (model: GlobalOfflineModel) => {
+    await removeCachedOfflineModel(model);
+    if (activeEngine?.modelId === model.id && activeEngine?.backend !== "vault") {
       onSelectEngine(null);
     }
     await onRefreshCache();
@@ -266,15 +284,29 @@ export function OfflineModelsHub({
   const handleImportLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    let firstRunnableGguf: LocalVaultModel | null = null;
     for (const file of Array.from(files)) {
-      await addLocalVaultModel(file);
+      const imported = await addLocalVaultModel(file);
+      if (!firstRunnableGguf && imported.fileName.toLowerCase().endsWith(".gguf")) {
+        firstRunnableGguf = imported;
+      }
     }
     e.target.value = "";
     await onRefreshVault();
+    if (firstRunnableGguf) {
+      onSelectEngine({
+        modelId: firstRunnableGguf.id,
+        label: firstRunnableGguf.name,
+        backend: "vault",
+      });
+    }
   };
 
   const handleDeleteVaultModel = async (id: string) => {
     await removeLocalVaultModel(id);
+    if (activeEngine?.modelId === id && activeEngine?.backend === "vault") {
+      onSelectEngine(null);
+    }
     await onRefreshVault();
   };
 
@@ -315,9 +347,13 @@ export function OfflineModelsHub({
               </span>
             </div>
             <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-              <Cpu className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <Cpu className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
               <span>
-                {t.webgpuLabel}: {webgpuSupported ? "Ready" : "Unavailable"}
+                {checkingEngine
+                  ? "Checking Engine..."
+                  : webgpuSupported
+                  ? "WebGPU + WASM Ready"
+                  : "Universal CPU/WASM Ready"}
               </span>
             </div>
           </div>
@@ -443,10 +479,17 @@ export function OfflineModelsHub({
             >
               {filteredCatalog.map((model, idx) => {
                 const serialNum = idx + 1;
-                const webId = model.webGpuModelId;
-                const isDownloaded = Boolean(webId && cachedModels[webId]);
-                const activeDownload = webId ? downloadProgress[webId] : undefined;
-                const isSelected = Boolean(webId && activeEngine?.modelId === webId);
+                const cacheStatus = cachedModels[model.id];
+                const isDownloaded = Boolean(cacheStatus?.webgpu || cacheStatus?.wasm);
+                const cachedBackend = cacheStatus?.webgpu ? "webgpu" : "wasm";
+                const canRunWasm = isWasmRunnableModel(model);
+                const canRunWebGpu = Boolean(model.webGpuModelId) && webgpuSupported;
+                const runnableInApp = isInAppRunnableModel(model);
+                const runnableOnCurrentDevice = canRunWasm || canRunWebGpu;
+                const activeDownload = downloadProgress[model.id];
+                const isSelected =
+                  activeEngine?.modelId === model.id &&
+                  activeEngine?.backend !== "vault";
                 const imgBroken = failedImages[model.id];
 
                 return (
@@ -589,7 +632,7 @@ export function OfflineModelsHub({
                       <div
                         className={`space-y-1.5 sm:space-y-2 border-t border-slate-200/70 pt-2 sm:mt-3.5 sm:pt-3 dark:border-slate-800/70`}
                       >
-                        {webId && activeDownload ? (
+                        {activeDownload ? (
                           <div className="space-y-1">
                             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
                               <span className="min-w-0 flex-1 truncate">
@@ -611,14 +654,15 @@ export function OfflineModelsHub({
                               />
                             </div>
                           </div>
-                        ) : webId && isDownloaded ? (
+                        ) : isDownloaded ? (
                           <div className="flex items-center gap-1.5 sm:gap-2">
                             <button
                               type="button"
                               onClick={() => {
                                 onSelectEngine({
-                                  modelId: webId,
+                                  modelId: model.id,
                                   label: model.name,
+                                  backend: cachedBackend,
                                 });
                                 onOpenChat();
                               }}
@@ -632,25 +676,25 @@ export function OfflineModelsHub({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteWebLLM(webId)}
+                              onClick={() => handleDeleteCatalogModel(model)}
                               aria-label={`Remove ${model.name}`}
                               className="rounded-lg border border-slate-200 p-1.5 sm:p-2 text-slate-500 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-400 shrink-0"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        ) : webId ? (
+                        ) : runnableInApp ? (
                           <button
                             type="button"
-                            onClick={() => handleDownloadWebLLM(webId, model.name)}
-                            disabled={!webgpuSupported}
+                            onClick={() => handleDownloadCatalogModel(model)}
+                            disabled={!runnableOnCurrentDevice}
                             className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-medium text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-blue-600 dark:hover:bg-blue-500"
                           >
                             <Download className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">
-                              {webgpuSupported
+                              {runnableOnCurrentDevice
                                 ? t.downloadForBrowser
-                                : "WebGPU Required"}
+                                : "WebGPU Required (4.1 GB)"}
                             </span>
                           </button>
                         ) : null}
@@ -821,96 +865,119 @@ export function OfflineModelsHub({
             ) : (
               <div className="space-y-3">
                 {GLOBAL_OFFLINE_MODELS.filter(
-                  (m) => m.webGpuModelId && cachedModels[m.webGpuModelId]
-                ).map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/50 bg-emerald-50/40 px-4 py-3.5 dark:border-emerald-500/40 dark:bg-emerald-950/15"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={m.imageUrl}
-                        alt={m.name}
-                        referrerPolicy="no-referrer"
-                        className="h-11 w-14 rounded-lg object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                            {m.name}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {t.downloadedBadge}
-                          </span>
+                  (m) => cachedModels[m.id]?.webgpu || cachedModels[m.id]?.wasm
+                ).map((m) => {
+                  const cacheEntry = cachedModels[m.id];
+                  const backend = cacheEntry?.webgpu ? "webgpu" : "wasm";
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/50 bg-emerald-50/40 px-4 py-3.5 dark:border-emerald-500/40 dark:bg-emerald-950/15"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={m.imageUrl}
+                          alt={m.name}
+                          referrerPolicy="no-referrer"
+                          className="h-11 w-14 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                              {m.name}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {t.downloadedBadge} ({backend === "webgpu" ? "WebGPU" : "WASM"})
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            {m.sizeDisplay} · {m.deviceCompatibility}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          {m.sizeDisplay} · {m.deviceCompatibility}
-                        </p>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (m.webGpuModelId) {
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
                             onSelectEngine({
-                              modelId: m.webGpuModelId,
+                              modelId: m.id,
                               label: m.name,
+                              backend,
                             });
                             onOpenChat();
-                          }
-                        }}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap"
-                      >
-                        {t.useOfflineInChat}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          m.webGpuModelId && handleDeleteWebLLM(m.webGpuModelId)
-                        }
-                        className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-300"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                {localVaultModels.map((v) => (
-                  <div
-                    key={v.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/50 bg-emerald-50/40 px-4 py-3.5 dark:border-emerald-500/40 dark:bg-emerald-950/15"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="h-3 w-3 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                            {v.name}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            On Phone Storage
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          {v.fileName} · {v.format} · {formatBytes(v.sizeBytes)}
-                        </p>
+                          }}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap"
+                        >
+                          {t.useOfflineInChat}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCatalogModel(m)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          Remove
+                        </button>
                       </div>
                     </div>
+                  );
+                })}
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteVaultModel(v.id)}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-300"
+                {localVaultModels.map((v) => {
+                  const canRunVault =
+                    Boolean(v.hasBlob) && v.fileName.toLowerCase().endsWith(".gguf");
+                  return (
+                    <div
+                      key={v.id}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/50 bg-emerald-50/40 px-4 py-3.5 dark:border-emerald-500/40 dark:bg-emerald-950/15"
                     >
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="h-3 w-3 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                              {v.name}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              On Phone Storage
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            {v.fileName} · {v.format} · {formatBytes(v.sizeBytes)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {canRunVault && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectEngine({
+                                modelId: v.id,
+                                label: v.name,
+                                backend: "vault",
+                              });
+                              onOpenChat();
+                            }}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap"
+                          >
+                            {t.useOfflineInChat}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteVaultModel(v.id)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -958,13 +1025,13 @@ export function OfflineModelsHub({
                     {selectedDetailModel.name}
                   </h2>
                 </div>
-                {selectedDetailModel.webGpuModelId &&
-                  cachedModels[selectedDetailModel.webGpuModelId] && (
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
-                      <CheckCircle2 className="h-4 w-4" />
-                      {t.downloadedBadge}
-                    </span>
-                  )}
+                {(cachedModels[selectedDetailModel.id]?.webgpu ||
+                  cachedModels[selectedDetailModel.id]?.wasm) && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {t.downloadedBadge}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1029,19 +1096,20 @@ export function OfflineModelsHub({
 
               {/* Actions */}
               <div className="flex flex-col gap-2.5 pt-2 sm:flex-row">
-                {selectedDetailModel.webGpuModelId && (
-                  cachedModels[selectedDetailModel.webGpuModelId] ? (
+                {isInAppRunnableModel(selectedDetailModel) && (
+                  cachedModels[selectedDetailModel.id]?.webgpu ||
+                  cachedModels[selectedDetailModel.id]?.wasm ? (
                     <button
                       type="button"
                       onClick={() => {
-                        if (selectedDetailModel.webGpuModelId) {
-                          onSelectEngine({
-                            modelId: selectedDetailModel.webGpuModelId,
-                            label: selectedDetailModel.name,
-                          });
-                          setSelectedDetailModel(null);
-                          onOpenChat();
-                        }
+                        const c = cachedModels[selectedDetailModel.id];
+                        onSelectEngine({
+                          modelId: selectedDetailModel.id,
+                          label: selectedDetailModel.name,
+                          backend: c?.webgpu ? "webgpu" : "wasm",
+                        });
+                        setSelectedDetailModel(null);
+                        onOpenChat();
                       }}
                       className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
@@ -1051,14 +1119,12 @@ export function OfflineModelsHub({
                   ) : (
                     <button
                       type="button"
-                      disabled={!webgpuSupported}
+                      disabled={
+                        !isWasmRunnableModel(selectedDetailModel) && !webgpuSupported
+                      }
                       onClick={() => {
-                        if (selectedDetailModel.webGpuModelId) {
-                          void handleDownloadWebLLM(
-                            selectedDetailModel.webGpuModelId,
-                            selectedDetailModel.name
-                          );
-                        }
+                        void handleDownloadCatalogModel(selectedDetailModel);
+                        setSelectedDetailModel(null);
                       }}
                       className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45 dark:bg-blue-600"
                     >

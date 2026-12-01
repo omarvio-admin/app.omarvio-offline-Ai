@@ -1,4 +1,4 @@
-name: Build OMARVIO Offline Ai Android APK
+name: Build & Release OMARVIO Offline Ai Android APK
 
 on:
   push:
@@ -8,19 +8,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android-apk:
     name: Build Web Bundle & Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -35,23 +35,24 @@ jobs:
           npm run lint
           npm run build
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
-      - name: Set up Android SDK & accept licenses
+      - name: Set up Android SDK 35 & accept licenses
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-34 build-tools;34.0.0"
+          packages: "platforms;android-35 build-tools;35.0.0"
 
-      - name: Initialize Capacitor Android wrapper & apply app icon
+      - name: Initialize Capacitor 7 Android wrapper & apply app icon
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core@7.4.4 @capacitor/cli@7.4.4 @capacitor/android@7.4.4
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for dir in android/app/src/main/res/mipmap-*; do
             if [ -d "$dir" ]; then
               cp public/pwa-512x512.png "$dir/ic_launcher.png" || true
@@ -69,12 +70,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../omarvio-offline-ai-debug.apk
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: omarvio-offline-ai-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: omarvio-offline-ai-debug.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -86,7 +88,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "Release signing secrets not configured yet; skipping signed release APK."
+            echo "Release signing secrets not configured; Debug APK built cleanly."
             exit 0
           fi
 
@@ -97,10 +99,14 @@ jobs:
           trap 'rm -f "$KEYSTORE_FILE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
 
-          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/34.0.0"
-          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/35.0.0"
+          UNSIGNED_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "Release APK output not found."
+            exit 1
+          fi
           ALIGNED_APK="app/build/outputs/apk/release/app-release-aligned.apk"
-          SIGNED_APK="app/build/outputs/apk/release/app-release-signed.apk"
+          SIGNED_APK="../omarvio-offline-ai-release-signed.apk"
 
           "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
           "$BUILD_TOOLS_DIR/apksigner" sign \
@@ -112,9 +118,25 @@ jobs:
             "$ALIGNED_APK"
 
       - name: Upload Signed Release APK Artifact
-        if: ${{ hashFiles('android/app/build/outputs/apk/release/app-release-signed.apk') != '' }}
+        if: ${{ hashFiles('omarvio-offline-ai-release-signed.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: omarvio-offline-ai-release-signed-apk
-          path: android/app/build/outputs/apk/release/app-release-signed.apk
+          path: omarvio-offline-ai-release-signed.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: OMARVIO Offline Ai — Android APK
+          body: |
+            Automated Android APK build for **OMARVIO Offline Ai**.
+            - `omarvio-offline-ai-debug.apk`: Ready to install on Android devices immediately.
+            - `omarvio-offline-ai-release-signed.apk`: Included automatically when repository signing secrets are configured.
+          prerelease: false
+          make_latest: true
+          files: |
+            omarvio-offline-ai-*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

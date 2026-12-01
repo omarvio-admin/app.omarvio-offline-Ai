@@ -36,10 +36,11 @@ import {
   type LanguageCode,
 } from "./i18n/translations";
 import {
-  checkCachedWebLLMModels,
+  type CachedModelMap,
+  checkAllCachedModels,
+  GLOBAL_OFFLINE_MODELS,
   listLocalVaultModels,
-  streamOfflineWebLLMChat,
-  WEBGPU_RUNNABLE_MODELS,
+  streamOfflineChat,
 } from "./services/offlineModels";
 import type {
   ActiveOfflineEngine,
@@ -308,7 +309,7 @@ export default function App() {
   });
 
   const [activeEngine, setActiveEngine] = useState<ActiveOfflineEngine | null>(null);
-  const [cachedModels, setCachedModels] = useState<Record<string, boolean>>({});
+  const [cachedModels, setCachedModels] = useState<CachedModelMap>({});
   const [localVaultModels, setLocalVaultModels] = useState<LocalVaultModel[]>([]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -325,26 +326,40 @@ export default function App() {
     );
   }, [language]);
 
-  const downloadedWebLLMModels = useMemo(() => {
-    return WEBGPU_RUNNABLE_MODELS.filter(
-      (m) => m.webGpuModelId && cachedModels[m.webGpuModelId]
+  const downloadedCatalogModels = useMemo(() => {
+    return GLOBAL_OFFLINE_MODELS.filter(
+      (m) => cachedModels[m.id]?.webgpu || cachedModels[m.id]?.wasm
     );
   }, [cachedModels]);
 
+  const runnableVaultModels = useMemo(() => {
+    return localVaultModels.filter(
+      (v) => Boolean(v.hasBlob) && v.fileName.toLowerCase().endsWith(".gguf")
+    );
+  }, [localVaultModels]);
+
   const downloadedModelsCount = useMemo(() => {
-    return downloadedWebLLMModels.length + localVaultModels.length;
-  }, [downloadedWebLLMModels, localVaultModels]);
+    return downloadedCatalogModels.length + localVaultModels.length;
+  }, [downloadedCatalogModels, localVaultModels]);
 
   const refreshModelCache = async () => {
-    const status = await checkCachedWebLLMModels();
+    const status = await checkAllCachedModels();
     setCachedModels(status);
     setActiveEngine((current) => {
-      if (current && status[current.modelId]) return current;
-      const firstCached = WEBGPU_RUNNABLE_MODELS.find(
-        (m) => m.webGpuModelId && status[m.webGpuModelId]
+      if (current?.backend === "vault") return current;
+      if (current && (status[current.modelId]?.webgpu || status[current.modelId]?.wasm)) {
+        return current;
+      }
+      const firstCached = GLOBAL_OFFLINE_MODELS.find(
+        (m) => status[m.id]?.webgpu || status[m.id]?.wasm
       );
-      if (firstCached?.webGpuModelId) {
-        return { modelId: firstCached.webGpuModelId, label: firstCached.name };
+      if (firstCached) {
+        const entry = status[firstCached.id];
+        return {
+          modelId: firstCached.id,
+          label: firstCached.name,
+          backend: entry.webgpu ? "webgpu" : "wasm",
+        };
       }
       return null;
     });
@@ -353,6 +368,20 @@ export default function App() {
   const refreshLocalVault = async () => {
     const items = await listLocalVaultModels();
     setLocalVaultModels(items);
+    setActiveEngine((current) => {
+      if (current) return current;
+      const firstGguf = items.find(
+        (v) => Boolean(v.hasBlob) && v.fileName.toLowerCase().endsWith(".gguf")
+      );
+      if (firstGguf) {
+        return {
+          modelId: firstGguf.id,
+          label: firstGguf.name,
+          backend: "vault",
+        };
+      }
+      return null;
+    });
   };
 
   useEffect(() => {
@@ -667,8 +696,8 @@ export default function App() {
 
       const systemPrompt = buildSystemPrompt(mode);
 
-      await streamOfflineWebLLMChat(
-        activeEngine.modelId,
+      await streamOfflineChat(
+        activeEngine,
         formattedMessages,
         (deltaText) => {
           updateThread(threadId, (th) => ({
@@ -1015,27 +1044,29 @@ export default function App() {
                         {t.downloadedModelsStrip} ({downloadedModelsCount})
                       </div>
 
-                      {downloadedWebLLMModels.length === 0 &&
-                      localVaultModels.length === 0 ? (
+                      {downloadedCatalogModels.length === 0 &&
+                      runnableVaultModels.length === 0 ? (
                         <p className="px-2.5 py-2 text-xs text-slate-500 dark:text-slate-400">
                           {t.noModelDownloadedPrompt}
                         </p>
                       ) : (
                         <div className="max-h-56 space-y-0.5 overflow-y-auto">
-                          {downloadedWebLLMModels.map((m) => {
+                          {downloadedCatalogModels.map((m) => {
+                            const entry = cachedModels[m.id];
+                            const backend = entry?.webgpu ? "webgpu" : "wasm";
                             const selected =
-                              activeEngine?.modelId === m.webGpuModelId;
+                              activeEngine?.modelId === m.id &&
+                              activeEngine?.backend !== "vault";
                             return (
                               <button
                                 key={m.id}
                                 type="button"
                                 onClick={() => {
-                                  if (m.webGpuModelId) {
-                                    setActiveEngine({
-                                      modelId: m.webGpuModelId,
-                                      label: m.name,
-                                    });
-                                  }
+                                  setActiveEngine({
+                                    modelId: m.id,
+                                    label: m.name,
+                                    backend,
+                                  });
                                   setIsModelPopoverOpen(false);
                                 }}
                                 className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
@@ -1052,6 +1083,40 @@ export default function App() {
                                 </span>
                                 <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
                                   {m.sizeDisplay}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {runnableVaultModels.map((v) => {
+                            const selected =
+                              activeEngine?.modelId === v.id &&
+                              activeEngine?.backend === "vault";
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveEngine({
+                                    modelId: v.id,
+                                    label: v.name,
+                                    backend: "vault",
+                                  });
+                                  setIsModelPopoverOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                                  selected
+                                    ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200"
+                                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                                  <span className="truncate font-medium">
+                                    {v.name}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                                  GGUF
                                 </span>
                               </button>
                             );
