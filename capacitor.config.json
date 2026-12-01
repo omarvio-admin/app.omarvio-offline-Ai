@@ -2,7 +2,9 @@
   "appId": "com.omarvio.ai",
   "appName": "OMARVIO Offline Ai",
   "webDir": "dist",
+  "backgroundColor": "#0B0F17",
   "android": {
-    "allowMixedContent": true
+    "allowMixedContent": true,
+    "adjustMarginsForEdgeToEdge": "force"
   }
 }

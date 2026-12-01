@@ -26,6 +26,9 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies & build web bundle
+        env:
+          APP_URL: ${{ vars.APP_URL || secrets.APP_URL || '' }}
+          VITE_APP_URL: ${{ vars.APP_URL || '' }}
         run: |
           if [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund
@@ -46,12 +49,30 @@ jobs:
         with:
           packages: "platforms;android-35 build-tools;35.0.0"
 
-      - name: Initialize Capacitor 7 Android wrapper & apply app icon
+      - name: Initialize Capacitor 7 Android wrapper, versioning & app icon
+        env:
+          ANDROID_APP_ID: ${{ vars.ANDROID_APP_ID || '' }}
+          ANDROID_APP_NAME: ${{ vars.ANDROID_APP_NAME || '' }}
+          ANDROID_VERSION_CODE: ${{ vars.ANDROID_VERSION_CODE || github.run_number }}
+          ANDROID_VERSION_NAME: ${{ vars.ANDROID_VERSION_NAME || '' }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           npm install --no-save @capacitor/core@7.4.4 @capacitor/cli@7.4.4 @capacitor/android@7.4.4
+
+          if [ -n "${ANDROID_APP_ID:-}" ] || [ -n "${ANDROID_APP_NAME:-}" ]; then
+            node -e '
+              const fs = require("fs");
+              const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+              if (process.env.ANDROID_APP_ID) cfg.appId = process.env.ANDROID_APP_ID;
+              if (process.env.ANDROID_APP_NAME) cfg.appName = process.env.ANDROID_APP_NAME;
+              fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
+            '
+          fi
+
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for dir in android/app/src/main/res/mipmap-*; do
             if [ -d "$dir" ]; then
@@ -60,6 +81,20 @@ jobs:
               cp public/pwa-maskable-512x512.png "$dir/ic_launcher_foreground.png" || true
             fi
           done
+
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            if (fs.existsSync(p)) {
+              let g = fs.readFileSync(p, "utf8");
+              const vc = process.env.ANDROID_VERSION_CODE || process.env.RUN_NUMBER || "1";
+              const vn = process.env.ANDROID_VERSION_NAME || ("1.0." + (process.env.RUN_NUMBER || "0"));
+              g = g.replace(/versionCode\s+\d+/, "versionCode " + vc);
+              g = g.replace(/versionName\s+"[^"]*"/, "versionName \"" + vn + "\"");
+              fs.writeFileSync(p, g);
+            }
+          '
+
           if [ -f "android/gradle.properties" ]; then
             printf "\norg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8\norg.gradle.daemon=false\n" >> android/gradle.properties
           fi
@@ -80,24 +115,36 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Build & Sign Release APK (when GitHub Secrets are configured)
+      - name: Build & Sign Release APK with Repository Signing Key
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || vars.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS || vars.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "Release signing secrets not configured; Debug APK built cleanly."
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "Signing keystore secrets not configured; skipping signed release APK."
             exit 0
           fi
 
-          cd android
-          ./gradlew assembleRelease --no-daemon --stacktrace
-
           KEYSTORE_FILE="$(mktemp)"
           trap 'rm -f "$KEYSTORE_FILE"' EXIT
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-}"
+          if [ -z "$KEY_ALIAS" ]; then
+            KEY_ALIAS="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env ANDROID_KEYSTORE_PASSWORD 2>/dev/null | awk -F': ' '/^Alias name:/{print $2; exit}')"
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "Could not resolve signing key alias. Set ANDROID_KEY_ALIAS in GitHub Secrets or Variables."
+            exit 1
+          fi
+
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          export KEY_PASS
+
+          cd android
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
           BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/35.0.0"
           UNSIGNED_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
@@ -112,10 +159,12 @@ jobs:
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks "$KEYSTORE_FILE" \
             --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --key-pass "env:ANDROID_KEY_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "env:KEY_PASS" \
             --out "$SIGNED_APK" \
             "$ALIGNED_APK"
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$SIGNED_APK"
 
       - name: Upload Signed Release APK Artifact
         if: ${{ hashFiles('omarvio-offline-ai-release-signed.apk') != '' }}
@@ -129,11 +178,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: OMARVIO Offline Ai — Android APK
+          name: OMARVIO Offline Ai — Android APK (Build #${{ github.run_number }})
           body: |
-            Automated Android APK build for **OMARVIO Offline Ai**.
-            - `omarvio-offline-ai-debug.apk`: Ready to install on Android devices immediately.
-            - `omarvio-offline-ai-release-signed.apk`: Included automatically when repository signing secrets are configured.
+            Automated Android APK build #${{ github.run_number }} for **OMARVIO Offline Ai**.
+            - `omarvio-offline-ai-release-signed.apk`: Signed with your repository keystore secret (installs directly & updates in-place).
+            - `omarvio-offline-ai-debug.apk`: Fallback debug APK build.
           prerelease: false
           make_latest: true
           files: |

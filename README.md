@@ -163,13 +163,18 @@ All AI models, chat history, persistent memories, and dictionary entries stay st
 - **Functions Directory**: `functions` (auto-detected by Cloudflare Pages for `/api/health` and `/api/models/hub`)
 
 ### 2. Android APK & Release Signing (GitHub Actions)
-Every push to `main` automatically compiles the web app, wraps it with Capacitor Android, applies `public/pwa-512x512.png`, and builds `app-debug.apk` in **Actions → Artifacts**.
+Every push to `main` automatically compiles the web app, wraps it with Capacitor Android, applies `public/pwa-512x512.png`, increments `versionCode` using `github.run_number`, and builds both Debug and Secret-Signed Release APKs in **Actions → Artifacts** and **GitHub Releases**.
 
-For Play Store / signed Release APKs without committing any keystore files to this open-source repository, add these **4 Repository Secrets** in **GitHub → Settings → Secrets and variables → Actions**:
+For consistent in-place updates and Play Store / signed Release APKs without committing any keystore files to this open-source repository, add these **Repository Secrets** in **GitHub → Settings → Secrets and variables → Actions**:
 
 1. `ANDROID_KEYSTORE_BASE64`: Base64-encoded contents of your `.jks` / `.keystore` file (`base64 -w 0 release.jks`)
 2. `ANDROID_KEYSTORE_PASSWORD`: Your keystore password
-3. `ANDROID_KEY_ALIAS`: Your signing key alias
-4. `ANDROID_KEY_PASSWORD`: Your key password
+3. `ANDROID_KEY_ALIAS`: Your signing key alias (optional in Secrets or Variables — auto-detected from the keystore if omitted)
+4. `ANDROID_KEY_PASSWORD`: Your key password (defaults to `ANDROID_KEYSTORE_PASSWORD` if omitted)
 
-When all 4 secrets are present, `.github/workflows/android-apk.yml` automatically signs and uploads `omarvio-offline-ai-release-signed-apk`.
+Optional **Repository Variables** (`Settings → Secrets and variables → Actions → Variables`):
+- `APP_URL`: Deployed public URL injected into the build
+- `ANDROID_VERSION_NAME` / `ANDROID_VERSION_CODE`: Override default auto-incrementing version (`1.0.<run_number>`)
+- `ANDROID_APP_ID` / `ANDROID_APP_NAME`: Override default package ID or app name
+
+When the keystore secrets are configured, `.github/workflows/android-apk.yml` automatically signs every build with that exact same key and verifies the certificate fingerprint before publishing `omarvio-offline-ai-release-signed.apk`.

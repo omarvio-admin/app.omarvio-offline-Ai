@@ -271,7 +271,7 @@ export function Sidebar({
   };
 
   const sidebarContent = (
-    <aside className="flex h-full w-[276px] flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#101622]">
+    <aside className="safe-app-shell flex h-full w-[276px] flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#101622]">
       {/* ChatGPT-Style Search + New Chat Header */}
       <div className="flex items-center gap-2 px-3 pt-3.5 pb-2.5">
         <div className="relative flex-1">

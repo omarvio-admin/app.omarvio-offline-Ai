@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  BookOpen,
   Check,
   ChevronDown,
+  Code2,
   Copy,
   Cpu,
   Download,
   FileText,
+  Globe,
   Layers,
   Menu,
+  MessageSquare,
   Music,
   Play,
   RotateCcw,
   Settings,
+  Smartphone,
   SquarePen,
 } from "lucide-react";
 import { Composer } from "./components/Composer";
@@ -932,7 +937,7 @@ export default function App() {
   const hasMessages = (activeThread?.messages.length ?? 0) > 0;
 
   return (
-    <div className="h-dvh w-full overflow-hidden bg-[#FAF9F6] text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
+    <div className="safe-app-shell h-dvh w-full overflow-hidden bg-[#FAF9F6] text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
       {showSplash && (
         <div
           onClick={() => setShowSplash(false)}
@@ -1162,7 +1167,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Right: New Chat (or Export when messages exist) */}
+            {/* Right: Export (if messages), Settings, New Chat */}
             <div className="flex items-center gap-1 shrink-0">
               {activeTab === "chat" && hasMessages && (
                 <button
@@ -1175,6 +1180,15 @@ export default function App() {
                   <Download className="h-4 w-4" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                title={t.settingsTitle}
+                aria-label={t.settingsTitle}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1192,6 +1206,73 @@ export default function App() {
               </button>
             </div>
           </header>
+
+          {/* Compact Mobile Workspace Bar so Chat, Models, IDE & Tools are always 1 tap away */}
+          {!forceDesktopLayout && (
+            <nav
+              aria-label="Workspace tabs"
+              className="grid grid-cols-4 gap-1 border-b border-slate-200/80 bg-[#FAF9F6] px-2.5 pb-2 dark:border-slate-800/80 dark:bg-[#0B0F17] lg:hidden"
+            >
+              {(
+                [
+                  {
+                    id: "chat" as WorkspaceTab,
+                    label: t.tabShortChat,
+                    icon: MessageSquare,
+                  },
+                  {
+                    id: "models" as WorkspaceTab,
+                    label: t.tabShortModels,
+                    icon: Cpu,
+                    badge: downloadedModelsCount,
+                  },
+                  {
+                    id: "ide" as WorkspaceTab,
+                    label: t.tabShortIde,
+                    icon: Code2,
+                  },
+                  {
+                    id: "directory" as WorkspaceTab,
+                    label: t.tabShortTools,
+                    icon: BookOpen,
+                  },
+                ]
+              ).map((tabItem) => {
+                const IconComp = tabItem.icon;
+                const isActive = activeTab === tabItem.id;
+                return (
+                  <button
+                    key={tabItem.id}
+                    type="button"
+                    onClick={() => setActiveTab(tabItem.id)}
+                    className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap min-w-0 ${
+                      isActive
+                        ? "bg-blue-700 text-white shadow-xs dark:bg-blue-600"
+                        : "bg-slate-200/60 text-slate-700 hover:bg-slate-200 dark:bg-[#161E2E] dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <IconComp className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{tabItem.label}</span>
+                    {typeof tabItem.badge === "number" && (
+                      <span
+                        className={`rounded-full px-1 text-[10px] font-semibold tabular-nums shrink-0 ${
+                          tabItem.badge > 0
+                            ? isActive
+                              ? "bg-emerald-500 text-white"
+                              : "bg-emerald-600/20 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                            : isActive
+                            ? "bg-white/20 text-white"
+                            : "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                        }`}
+                      >
+                        {tabItem.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Workspace Content */}
           {activeTab === "ide" ? (
@@ -1230,11 +1311,11 @@ export default function App() {
             <>
               <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
                 {!hasMessages ? (
-                  <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center px-4 py-8 text-center">
+                  <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center px-4 py-6 text-center">
                     <img
                       src="/app-icon.png"
                       alt="OMARVIO Offline Ai"
-                      className="mb-3.5 h-12 w-12 aspect-square rounded-2xl object-contain shadow-sm"
+                      className="mb-3 h-12 w-12 aspect-square rounded-2xl object-contain shadow-sm"
                     />
                     <h1
                       className="font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl"
@@ -1242,6 +1323,71 @@ export default function App() {
                     >
                       {t.heroGreeting}
                     </h1>
+                    <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-slate-600 dark:text-slate-400 sm:text-sm">
+                      {t.heroSubtitle}
+                    </p>
+
+                    {!activeEngine && (
+                      <div className="mt-4 w-full max-w-md rounded-2xl border border-blue-500/30 bg-blue-50/70 p-3.5 text-left dark:border-blue-500/30 dark:bg-blue-950/25">
+                        <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                          {t.noModelDownloadedPrompt}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("models")}
+                          className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                        >
+                          <Cpu className="h-4 w-4 shrink-0" />
+                          <span>{t.openModelsHub}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="mt-4 grid w-full max-w-lg grid-cols-2 gap-2.5 text-left">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("models")}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111827] dark:hover:bg-slate-800/70"
+                      >
+                        <Cpu className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-200 leading-snug">
+                          {t.cardOfflineModels}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenIdeTask("web")}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111827] dark:hover:bg-slate-800/70"
+                      >
+                        <Globe className="mt-0.5 h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span className="min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-200 leading-snug">
+                          {t.cardWebApp}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenIdeTask("android")}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111827] dark:hover:bg-slate-800/70"
+                      >
+                        <Smartphone className="mt-0.5 h-4 w-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                        <span className="min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-200 leading-snug">
+                          {t.cardAndroidApp}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleLaunchMediaTask}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111827] dark:hover:bg-slate-800/70"
+                      >
+                        <Music className="mt-0.5 h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span className="min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-200 leading-snug">
+                          {t.cardMediaAnalyze}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="mx-auto w-full max-w-3xl divide-y divide-slate-200/70 px-3.5 py-4 dark:divide-slate-800/70 sm:px-6 sm:py-6">

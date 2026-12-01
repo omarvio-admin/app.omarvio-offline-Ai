@@ -159,6 +159,10 @@ export interface TranslationStrings {
   personaTeacherDesc: string;
   personaCreative: string;
   personaCreativeDesc: string;
+  tabShortChat: string;
+  tabShortModels: string;
+  tabShortIde: string;
+  tabShortTools: string;
 }
 
 const EN: TranslationStrings = {
@@ -292,6 +296,10 @@ const EN: TranslationStrings = {
   personaTeacherDesc: "Explains concepts patiently with clear examples.",
   personaCreative: "Creative Partner",
   personaCreativeDesc: "Expressive writing and brainstorming.",
+  tabShortChat: "Chat",
+  tabShortModels: "Models",
+  tabShortIde: "IDE",
+  tabShortTools: "Tools",
 };
 
 const BN: TranslationStrings = {
@@ -425,6 +433,10 @@ const BN: TranslationStrings = {
   personaTeacherDesc: "সহজ উদাহরণসহ ধাপে ধাপে বুঝিয়ে দেয়।",
   personaCreative: "সৃজনশীল সহকর্মী",
   personaCreativeDesc: "আকর্ষণীয় লেখা ও নতুন আইডিয়া তৈরি।",
+  tabShortChat: "চ্যাট",
+  tabShortModels: "মডেল",
+  tabShortIde: "কোড IDE",
+  tabShortTools: "টুলস",
 };
 
 const AR: TranslationStrings = {
@@ -487,6 +499,10 @@ const AR: TranslationStrings = {
   plusAnalyzeAudio: "تحليل الصوت / الأغاني",
   plusAttachCodeZip: "إرفاق كود / ملف ZIP",
   settingsAndMemory: "الإعدادات والذاكرة",
+  tabShortChat: "دردشة",
+  tabShortModels: "النماذج",
+  tabShortIde: "IDE",
+  tabShortTools: "أدوات",
 };
 
 const ES: TranslationStrings = {
@@ -543,6 +559,10 @@ const ES: TranslationStrings = {
   plusAnalyzeAudio: "Analizar Audio / Canción",
   plusAttachCodeZip: "Adjuntar Código / .ZIP",
   settingsAndMemory: "Ajustes y Memoria",
+  tabShortChat: "Chat",
+  tabShortModels: "Modelos",
+  tabShortIde: "IDE",
+  tabShortTools: "Herram.",
 };
 
 const FR: TranslationStrings = {
@@ -599,6 +619,10 @@ const FR: TranslationStrings = {
   plusAnalyzeAudio: "Analyser Audio / Musique",
   plusAttachCodeZip: "Joindre Code / .ZIP",
   settingsAndMemory: "Paramètres & Mémoire",
+  tabShortChat: "Chat",
+  tabShortModels: "Modèles",
+  tabShortIde: "IDE",
+  tabShortTools: "Outils",
 };
 
 const DE: TranslationStrings = {
@@ -655,6 +679,10 @@ const DE: TranslationStrings = {
   plusAnalyzeAudio: "Audio / Song analysieren",
   plusAttachCodeZip: "Code / .ZIP anhängen",
   settingsAndMemory: "Einstellungen & Speicher",
+  tabShortChat: "Chat",
+  tabShortModels: "Modelle",
+  tabShortIde: "IDE",
+  tabShortTools: "Tools",
 };
 
 const HI: TranslationStrings = {
@@ -711,6 +739,10 @@ const HI: TranslationStrings = {
   plusAnalyzeAudio: "ऑडियो / गाना विश्लेषण",
   plusAttachCodeZip: "कोड / .ZIP जोड़ें",
   settingsAndMemory: "सेटिंग्स और मेमोरी",
+  tabShortChat: "चैट",
+  tabShortModels: "मॉडल",
+  tabShortIde: "IDE",
+  tabShortTools: "टूल्स",
 };
 
 const ZH: TranslationStrings = {
@@ -767,6 +799,10 @@ const ZH: TranslationStrings = {
   plusAnalyzeAudio: "分析音频 / 歌曲",
   plusAttachCodeZip: "附加代码 / .ZIP",
   settingsAndMemory: "设置与记忆",
+  tabShortChat: "对话",
+  tabShortModels: "模型",
+  tabShortIde: "IDE",
+  tabShortTools: "工具",
 };
 
 const JA: TranslationStrings = {
@@ -823,6 +859,10 @@ const JA: TranslationStrings = {
   plusAnalyzeAudio: "音声・音楽を解析",
   plusAttachCodeZip: "コード・.ZIPを添付",
   settingsAndMemory: "設定とメモリ",
+  tabShortChat: "チャット",
+  tabShortModels: "モデル",
+  tabShortIde: "IDE",
+  tabShortTools: "ツール",
 };
 
 const PT: TranslationStrings = {
@@ -879,6 +919,10 @@ const PT: TranslationStrings = {
   plusAnalyzeAudio: "Analisar Áudio / Música",
   plusAttachCodeZip: "Anexar Código / .ZIP",
   settingsAndMemory: "Configurações e Memória",
+  tabShortChat: "Chat",
+  tabShortModels: "Modelos",
+  tabShortIde: "IDE",
+  tabShortTools: "Ferram.",
 };
 
 const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
